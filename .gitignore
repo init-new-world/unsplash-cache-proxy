@@ -1,0 +1,30 @@
+# -------------------------
+# Environment Variables
+# -------------------------
+
+# 忽略所有 .env 文件 (用于生产、开发环境的敏感配置)
+.env
+
+# 忽略 VS Code 目录 (如果使用 VS Code)
+.vscode/
+
+# 忽略 Python 运行时文件和目录
+# -------------------------
+# Compiled Python files
+__pycache__/
+*.pyc
+
+# Virtual Environment
+.venv/
+venv/
+env/
+
+# Build artifacts
+dist/
+build/
+
+# Docker
+# -------------------------
+# 忽略 Docker 运行时生成的日志和文件
+*.log
+!README.md

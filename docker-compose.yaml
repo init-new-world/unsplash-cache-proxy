@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: unsplash_redis
+    restart: always
+    volumes:
+      - redis_data:/data 
+
+  proxy:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: unsplash_proxy
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+    env_file:
+      - .env # 导入 .env 文件中的环境变量
+    restart: always
+    # 示例：直接在 docker-compose 中覆盖参数
+    # environment:
+    #   - CACHE_SIZE=50
+    #   - REPLACE_COUNT_PER_HOUR=5
+    #   - HOURS_TO_LIVE=0.5
+
+volumes:
+  redis_data:
