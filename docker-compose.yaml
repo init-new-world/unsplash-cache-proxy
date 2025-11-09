@@ -14,7 +14,7 @@ services:
       dockerfile: Dockerfile
     container_name: unsplash_proxy
     ports:
-      - "8000:8000"
+      - "25613:25613"
     depends_on:
       - redis
     env_file:

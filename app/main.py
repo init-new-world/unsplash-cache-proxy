@@ -5,6 +5,7 @@ import requests
 import redis
 import urllib.parse
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 
@@ -48,11 +49,22 @@ if not UNSPLASH_ACCESS_KEY:
     raise ValueError("UNSPLASH_ACCESS_KEY must be set in .env file or environment variables")
 
 app = FastAPI(title="Unsplash Cache Proxy")
+
+origins = [
+    "*", # 允许所有源访问（即允许任何网站调用您的代理）
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],    # 允许所有方法 (GET, POST 等)
+    allow_headers=["*"],    # 允许所有头部
+)
+
 r = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
 
 # --- 权限和工具函数 ---
-# (以下函数保持不变)
-# ...
 def check_debug_mode():
     """检查 DEBUG_MODE 是否启用，如果未启用则抛出 403 错误"""
     if not DEBUG_MODE:

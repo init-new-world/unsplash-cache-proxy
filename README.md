@@ -94,7 +94,7 @@ docker-compose down
 
 ## 🔌 用法
 
-服务启动后，默认可通过宿主机的 `8000` 端口访问。您可以在 `docker-compose.yml` 中修改映射端口。
+服务启动后，默认可通过宿主机的 `25613` 端口访问。您可以在 `docker-compose.yml` 中修改映射端口。
 
 ### API 端点
 
@@ -107,20 +107,20 @@ docker-compose down
 
 您可以在任何需要图片 URL 的地方使用这些端点。
 
-假设您的代理运行在 `http://yourdomain.com:8000`：
+假设您的代理运行在 `http://yourdomain.com:25613`：
 
 ```css
 /* CSS 示例：设置响应式背景 */
 body {
     /* 默认使用桌面尺寸 */
-    background-image: url('http://yourdomain.com:8000/random/desktop');
+    background-image: url('http://yourdomain.com:25613/random/desktop');
     background-size: cover;
 }
 
 @media (max-width: 768px) {
     body {
         /* 在移动端自动切换为移动尺寸 */
-        background-image: url('http://yourdomain.com:8000/random/mobile');
+        background-image: url('http://yourdomain.com:25613/random/mobile');
     }
 }
 ```
