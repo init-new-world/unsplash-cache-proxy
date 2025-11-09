@@ -7,29 +7,56 @@
 ## ✨ 主要功能
 
 * **智能缓存和替换:**
-    * 维护一个图片 ID 缓存池（默认 100 张）。
-    * 每次请求时，服务都会检查缓存时间**最久**的图片是否已过期（默认 1 小时）。
-    * 只有在图片过期且**每小时总替换次数未超过上限**（默认 10 次）时，服务才会调用 Unsplash API 获取新的 ID 进行替换。
+  * 维护一个图片 ID 缓存池（默认 100 张）。
+  * 每次请求时，服务都会检查缓存时间**最久**的图片是否已过期（默认 1 小时）。
+  * 只有在图片过期且**每小时总替换次数未超过上限**（默认 10 次）时，服务才会调用 Unsplash API 获取新的 ID 进行替换。
 
 * **全局速率限制保护:**
-    * 通过 Redis 精确追踪**每小时所有** API 调用的总数（默认 50 次）。
-    * 如果达到全局限制，服务将停止所有新的 API 调用（包括缓存填充和替换），仅提供缓存中的旧图片，保证您的 Unsplash 账户安全。
+  * 通过 Redis 精确追踪**每小时所有** API 调用的总数（默认 50 次）。
+  * 如果达到全局限制，服务将停止所有新的 API 调用（包括缓存填充和替换），仅提供缓存中的旧图片，保证您的 Unsplash 账户安全。
 
 * **直接图片流 (CDN):**
-    * API 端点直接返回图片二进制流 (`image/jpeg`)，无需客户端进行额外的 URL 跳转或解析。
-    * 图片尺寸通过 Unsplash CDN 动态调整，不占用您的 API 限制。
+  * API 端点直接返回图片二进制流 (`image/jpeg`)，无需客户端进行额外的 URL 跳转或解析。
+  * 图片尺寸通过 Unsplash CDN 动态调整，不占用您的 API 限制。
 
 ## ⚙️ 配置说明
 
-项目的核心行为通过 `.env` 文件中的环境变量进行控制。
+项目的核心行为通过 `.env` 文件中的环境变量进行控制。下面列出了当前代码实际使用的全部环境变量、默认值和简要说明：
 
 | 环境变量 | 默认值 | 描述 |
 | :--- | :--- | :--- |
-| `UNSPLASH_ACCESS_KEY` | - | **必填。** 您的 Unsplash 开发者 Access Key。 |
-| `CACHE_SIZE` | `100` | 缓存池中存储的图片 ID 总数。 |
-| `HOURS_TO_LIVE` | `1.0` | 缓存图片被视为“过期”的时长（小时）。 |
-| `REPLACE_COUNT_PER_HOUR` | `10` | 缓存替换机制中，每小时允许触发的 API 调用次数上限。 |
-| `MAX_CALLS_PER_HOUR` | `50` | **全局速率限制。** 每小时所有 Unsplash API 调用的总次数上限。 |
+| `UNSPLASH_ACCESS_KEY` | - | **必填。** 您的 Unsplash 开发者 Access Key。服务会在启动时验证该值是否存在。 |
+| `REDIS_HOST` | `redis` | Redis 服务主机名（在 docker-compose 中通常为 `redis`）。 |
+| `REDIS_PORT` | `6379` | Redis 服务端口。 |
+| `CACHE_SIZE` | `100` | 缓存池中存储的图片 ID 总数（可调节以控制内存/命中率）。 |
+| `HOURS_TO_LIVE` | `1.0` | 缓存图片被视为“过期”的时长（小时）。过期图片将在满足替换条件时被更新。 |
+| `REPLACE_COUNT_PER_HOUR` | `10` | 缓存替换机制中，每小时允许触发的 API 调用次数上限（单独计数，用于限制替换频率）。 |
+| `MAX_CALLS_PER_HOUR` | `50` | **全局速率限制。** 每小时所有 Unsplash API 调用的总次数上限（适用于填充、替换和手动调试调用）。 |
+| `UNSPLASH_QUERY` | `landscape` | 向 Unsplash 查询图片时使用的关键词（例如 `landscape`, `nature`, `city`）。 |
+| `DEBUG_MODE` | `False` | 启用调试端点（布尔）。设置为 `True` 可以访问 `/debug/*` 相关接口，用于测试和重置缓存/日志。 |
+
+你可以将仓库根目录下的 `.env.sample` 拷贝为 `.env` 并根据需要修改这些值。下面给出一个简短的示例：
+
+```ini
+# 必填
+UNSPLASH_ACCESS_KEY="[Your Access Key]"
+
+# Redis 配置（如果你使用 docker-compose，默认无需修改）
+REDIS_HOST=redis
+REDIS_PORT=6379
+
+# 限制 / 缓存 行为
+CACHE_SIZE=100
+HOURS_TO_LIVE=1.0
+REPLACE_COUNT_PER_HOUR=10
+MAX_CALLS_PER_HOUR=50
+
+# 查询关键词（可选）
+UNSPLASH_QUERY=landscape
+
+# 调试开关（可选，默认关闭）
+DEBUG_MODE=False
+```
 
 ## 🚀 部署和启动
 
@@ -74,7 +101,7 @@ docker-compose down
 | 端点 | 目标尺寸 (近似) | 适用场景 |
 | :--- | :--- | :--- |
 | `/random/desktop` | 3840x2160 (横向) | 电脑屏幕背景、大屏幕展示 |
-| `/random/mobile` | 720x1280 (纵向) | 移动设备背景、手机应用 |
+| `/random/mobile` | 1284x2778 (纵向) | 移动设备背景、手机应用 |
 
 ### 示例：在前端项目中使用
 
@@ -99,9 +126,11 @@ body {
 ```
 
 ### 调试模式
+
 在`.env`中开启`DEBUG_MODE=True`即可。
 
 提供两个额外的端点：
+
 | 端点 | 用途 |
 | :--- | :--- |
 | `/debug/clear-cache-and-logs` | 清空所有缓存 |
