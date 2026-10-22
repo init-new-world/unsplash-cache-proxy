@@ -1,4 +1,6 @@
 import os
+import hashlib
+from typing import Literal
 import random
 import time
 import requests
@@ -6,7 +8,7 @@ import redis
 import urllib.parse
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from dotenv import load_dotenv
 
 # 加载 .env 文件中的环境变量
@@ -30,6 +32,8 @@ DEBUG_MODE = os.getenv("DEBUG_MODE", "False").lower() in ('true', '1', 't')
 # Redis 键名
 CACHE_KEY = "unsplash_image_data"
 API_CALL_LOG = "unsplash_api_call_log"
+LOW_IMAGE_CACHE_PREFIX = "unsplash_low_image:v1:"
+LOW_IMAGE_CACHE_TTL = 3600
 
 # =========================================================
 # === 调整后的桌面和移动端的尺寸配置 (Unsplash CDN 参数) ===
@@ -42,6 +46,9 @@ DESKTOP_PARAMS = {"w": 3840, "h": 2160, "fit": "crop", "q": 80} # 提高质量 Q
 # 移动端：通用高分辨率（接近 iPhone 14 Pro Max）
 # w=1284, h=2778 是常见尺寸，我们使用接近的通用高分辨率
 MOBILE_PARAMS = {"w": 1284, "h": 2778, "fit": "crop", "q": 75} # 质量 Q=75
+
+LOW_DESKTOP_PARAMS = {"w": 960, "h": 540, "fit": "crop", "q": 60}
+LOW_MOBILE_PARAMS = {"w": 428, "h": 926, "fit": "crop", "q": 60}
 
 # =========================================================
 
@@ -63,6 +70,8 @@ app.add_middleware(
 )
 
 r = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=True)
+# 图片字节不能通过 decode_responses=True 的客户端读取。
+image_cache = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, decode_responses=False)
 
 # --- 权限和工具函数 ---
 def check_debug_mode():
@@ -263,12 +272,15 @@ async def debug_clear_cache():
     for key in r.scan_iter("hourly_count:*"):
         r.delete(key)
         
+    for key in image_cache.scan_iter(f"{LOW_IMAGE_CACHE_PREFIX}*"):
+        image_cache.delete(key)
+
     return {
         "status": "success", 
         "message": "All image cache IDs, API call logs, and hourly count limits have been cleared. Internal rate limit is reset."
     }
 
-async def stream_random_image(dimensions: dict):
+async def stream_random_image(dimensions: dict, cache_low: bool = False):
     MAX_ATTEMPTS = 5 
     
     # 每次请求都尝试管理缓存（填充或替换）
@@ -301,7 +313,24 @@ async def stream_random_image(dimensions: dict):
         # 使用新的函数生成包含 CDN 参数的 URL
         image_url = get_image_url_from_id(base_url, dimensions)
         
+        cache_key = LOW_IMAGE_CACHE_PREFIX + hashlib.sha256(image_url.encode()).hexdigest()
+        if cache_low:
+            cached = image_cache.hgetall(cache_key)
+            if b"body" in cached and b"content_type" in cached:
+                return Response(cached[b"body"], media_type=cached[b"content_type"].decode())
+
         try:
+            if cache_low:
+                # 仅缓存按需请求的低清版本；事务保证内容与 TTL 同时写入。
+                with requests.get(image_url, timeout=(5, 30)) as img_response:
+                    img_response.raise_for_status()
+                    content_type = img_response.headers.get('Content-Type', 'image/jpeg')
+                    body = img_response.content
+                    with image_cache.pipeline() as pipe:
+                        pipe.hset(cache_key, mapping={"body": body, "content_type": content_type})
+                        pipe.expire(cache_key, LOW_IMAGE_CACHE_TTL)
+                        pipe.execute()
+                    return Response(body, media_type=content_type)
             img_response = requests.get(image_url, stream=True)
             img_response.raise_for_status()
             
@@ -317,9 +346,13 @@ async def stream_random_image(dimensions: dict):
 
 
 @app.get("/random/desktop")
-async def get_desktop_image():
-    return await stream_random_image(DESKTOP_PARAMS)
+async def get_desktop_image(quality: Literal["high", "low"] = "high"):
+    return await stream_random_image(
+        LOW_DESKTOP_PARAMS if quality == "low" else DESKTOP_PARAMS, cache_low=quality == "low"
+    )
 
 @app.get("/random/mobile")
-async def get_mobile_image():
-    return await stream_random_image(MOBILE_PARAMS)
+async def get_mobile_image(quality: Literal["high", "low"] = "high"):
+    return await stream_random_image(
+        LOW_MOBILE_PARAMS if quality == "low" else MOBILE_PARAMS, cache_low=quality == "low"
+    )
