@@ -1,5 +1,5 @@
 fastapi
 uvicorn[standard]
 redis
-requests
+httpx
 python-dotenv
